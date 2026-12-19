@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+  <meta charset="UTF-8">
+  <title>C1 Route — Granite Falls USPS</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231e3a8a'/%3E%3Ctext x='32' y='43' font-size='32' font-family='Arial,sans-serif' font-weight='bold' text-anchor='middle' fill='%23ffffff'%3EC1%3C/text%3E%3C/svg%3E">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231e3a8a'/%3E%3Ctext x='32' y='43' font-size='32' font-family='Arial,sans-serif' font-weight='bold' text-anchor='middle' fill='%23ffffff'%3EC1%3C/text%3E%3C/svg%3E">
+  <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22C1%20Route%22%2C%22short_name%22%3A%22C1%20Route%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23111827%22%2C%22theme_color%22%3A%22%23111827%22%7D">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    :root { --bottom-h: 50%; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%;
+      overflow: hidden; font-family: system-ui, -apple-system, sans-serif;
+      background: #111827; display: flex; flex-direction: column;
+    }
+
+    /* TOP HALF: MAP + MINIMIZED HUD + 3D NAV OVERLAY */
+    #top-half {
+      position: relative;
+      width: 100%;
+      height: calc(100% - var(--bottom-h));
+      flex: 0 0 calc(100% - var(--bottom-h));
+      overflow: hidden;
+      background: #0f172a;
+    }
+    #map-stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    #map-3d-tilt {
+      width: 100%;
+      height: 100%;
+      transition: transform 0.35s ease;
+    }
+    #map { height: 100%; width: 100%; background: #e5e7eb; }
+
+    /* 3D DRIVE MODE ON TOP HALF */
+    body.nav-3d-active #hud { display: none; }
+    body.nav-3d-active #map-stage {
+      perspective: 440px;
+      perspective-origin: 50% 42%;
+    }
+    body.nav-3d-active #map-3d-tilt {
+      position: absolute;
+      width: 240%;
+      height: 240%;
+      left: -70%;
+      top: -70%;
+      transform-style: preserve-3d;
+      transform-origin: 50% 54%;
+      transform: rotateX(46deg) rotateZ(var(--map-rot, 0deg));
+    }
+
+    #hud {
+      position: absolute; top: max(8px, env(safe-area-inset-top)); left: 50px; z-index: 1000;
+      background: rgba(255,255,255,0.95); padding: 5px 8px; border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.22); max-width: calc(100vw - 108px); font-size: 12px;
+    }
+    #progress-bar { width: 100%; height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; margin: 4px 0; }
+    #progress-fill { height: 100%; width: 0%; background: #2563eb; transition: width 0.2s; }
+    .btn-row { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 4px; }
+    button {
+      padding: 5px 8px; border: 1px solid #d1d5db; border-radius: 6px;
+      background: #f9fafb; cursor: pointer; font-size: 12px; color: #111827;
+      touch-action: manipulation; user-select: none;
+    }
+
+    /* TRANSPARENT 3D NAV HUD OVER LIVE TILTED MAP */
+    #nav-overlay {
+      display: none;
+      position: absolute;
+      inset: 0;
+      z-index: 1500;
+      flex-direction: column;
+      justify-content: space-between;
+      cursor: pointer;
+      overflow: hidden;
+    }
+    body.nav-3d-active #nav-overlay { display: flex; }
+
+    #nav-horizon {
+      position: absolute;
+      top: 0; left: 0; right: 0; height: 48px;
+      background: linear-gradient(to bottom, rgba(15,23,42,0.86) 0%, rgba(15,23,42,0) 100%);
+      pointer-events: none;
+    }
+    #nav-top-banner {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: max(6px, env(safe-area-inset-top)) 8px 0;
+      padding: 6px 9px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.6);
+      border-radius: 10px;
+      color: #f8fafc;
+      box-shadow: 0 3px 12px rgba(0,0,0,0.45);
+    }
+    #nav-turn-pill {
+      background: #16a34a;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 900;
+      padding: 5px 8px;
+      border-radius: 7px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    #nav-step { font-size: 13.5px; font-weight: 800; line-height: 1.15; color: #ffffff; }
+    #nav-meta { font-size: 11px; color: #93c5fd; margin-top: 2px; font-weight: 600; }
+    #nav-close-hint {
+      font-size: 10.5px; font-weight: 700; color: #cbd5e1;
+      background: rgba(255,255,255,0.12); padding: 4px 7px; border-radius: 6px;
+      white-space: nowrap; flex-shrink: 0;
+    }
+
+    /* FLOATING 3D ARROW ABOVE SURROUNDING MAP */
+    #nav-arrow-stage {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      perspective: 220px;
+      pointer-events: none;
+    }
+    #arrow-3d-wrap {
+      transform-style: preserve-3d;
+      transform: rotateX(28deg);
+      animation: c1ArrowFloat 1.3s ease-in-out infinite;
+    }
+    #arrow-3d-rot { transition: transform 0.3s ease; }
+    @keyframes c1ArrowFloat {
+      0%, 100% { transform: rotateX(28deg) translateY(3px) scale(0.98); }
+      50%      { transform: rotateX(28deg) translateY(-5px) scale(1.04); }
+    }
+
+    #nav-steps-bar {
+      position: relative;
+      z-index: 3;
+      margin: 0 8px 6px;
+      padding: 4px 8px;
+      max-height: 44px;
+      overflow-y: auto;
+      background: rgba(15, 23, 42, 0.84);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 8px;
+      font-size: 11px;
+      line-height: 1.35;
+      color: #e2e8f0;
+    }
+
+    /* BOTTOM HALF: CONTROLS & ALL INFO + MIDDLE DRAG HANDLE */
+    #bottom-half {
+      position: relative;
+      width: 100%;
+      height: var(--bottom-h);
+      flex: 0 0 var(--bottom-h);
+      background: #111827;
+      padding: 13px 8px max(8px, env(safe-area-inset-bottom));
+      border-top: 2px solid #4b5563;
+      display: flex;
+      flex-direction: column;
+      overflow: visible;
+    }
+    #split-handle {
+      position: absolute;
+      top: -12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1600;
+      height: 22px;
+      width: 64px;
+      border-radius: 999px;
+      background: #1f2937;
+      border: 2px solid #60a5fa;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: ns-resize;
+      touch-action: none;
+      user-select: none;
+    }
+    #split-grip {
+      width: 34px;
+      height: 4px;
+      border-radius: 2px;
+      background: #93c5fd;
+    }
+    #viewer {
+      width: 100%;
+      height: 100%;
+      color: #f9fafb;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .stop-pager { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-shrink: 0; }
+    .stop-pager button {
+      background: #374151; color: #fff; border: 1px solid #4b5563;
+      font-weight: 700; padding: 8px 10px; font-size: 13px; flex: 1; white-space: nowrap;
+    }
+    #stop-counter { font-size: 12.5px; font-weight: 800; color: #93c5fd; white-space: nowrap; padding: 0 4px; }
+    #stop-card { padding: 8px 10px; border-radius: 9px; color: #fff; margin-bottom: 6px; cursor: pointer; flex-shrink: 0; }
+    #stop-title { font-size: 14.5px; font-weight: 800; line-height: 1.2; }
+    #stop-sub { font-size: 11.5px; opacity: 0.94; margin-top: 2px; }
+    .action-row { display: flex; gap: 6px; margin-bottom: 6px; flex-shrink: 0; }
+    #nav-go-btn {
+      flex: 1; padding: 9px 10px; border-radius: 8px; border: none;
+      background: #16a34a; color: #fff; font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap;
+    }
+    #move-btn, #gps-btn {
+      padding: 9px 11px; border-radius: 8px; background: #374151; color: #fff;
+      border: 1px solid #4b5563; font-size: 12.5px; font-weight: 600; white-space: nowrap;
+    }
+    #move-btn.moving { background: #dc2626; border-color: #b91c1c; }
+    #houses-head {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 700; color: #93c5fd; margin-bottom: 4px; flex-shrink: 0;
+    }
+    #v-houses {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      background: rgba(255,255,255,0.08); border-radius: 7px; padding: 4px 6px; font-size: 12.5px;
+    }
+    .h-item { padding: 6px 7px; border-radius: 4px; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,0.08); }
+    .h-item.active { background: #2563eb; font-weight: 700; color: #fff; }
+    .park-pin {
+      color: #fff; border: 2px solid #fff; border-radius: 11px;
+      padding: 0 5px; height: 20px; line-height: 16px; text-align: center;
+      font-weight: 800; font-size: 10px; white-space: nowrap;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.65);
+    }
+
+    /* HIGH-CONTRAST PULSING POINT */
+    .pulse-wrap { position: relative; width: 48px; height: 48px; pointer-events: none; }
+    .pulse-ring {
+      position: absolute; inset: 0; border-radius: 50%;
+      border: 4px solid #ff1744;
+      background: rgba(255, 23, 68, 0.28);
+      box-shadow: 0 0 12px rgba(255, 23, 68, 0.85);
+      animation: c1PulseRing 1.2s ease-out infinite;
+    }
+    .pulse-ring2 {
+      position: absolute; inset: 0; border-radius: 50%;
+      border: 3px solid #facc15;
+      animation: c1PulseRing 1.2s ease-out 0.6s infinite;
+    }
+    .pulse-core {
+      position: absolute; top: 50%; left: 50%;
+      width: 16px; height: 16px; margin: -8px 0 0 -8px;
+      border-radius: 50%;
+      background: #ff1744; border: 3px solid #ffffff;
+      box-shadow: 0 0 8px rgba(0,0,0,0.9);
+      animation: c1PulseCore 1.2s ease-in-out infinite;
+    }
+    @keyframes c1PulseRing {
+      0%   { transform: scale(0.35); opacity: 1; }
+      100% { transform: scale(1.35); opacity: 0; }
+    }
+    @keyframes c1PulseCore {
+      0%, 100% { transform: scale(0.95); background: #ff1744; }
+      50%      { transform: scale(1.25); background: #facc15; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="top-half">
+  <div id="hud">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <strong>C1 Route</strong>
+      <button onclick="var b=document.getElementById('hb');var h=b.style.display!=='none';b.style.display=h?'none':'block';this.textContent=h?'+':'–';" id="hud-toggle" style="padding:1px 7px;">+</button>
+    </div>
+    <div id="hb" style="display: none;">
+      <div id="status">Ready! 58 stops / 353 houses (332 E911).</div>
+      <div id="progress-bar"><div id="progress-fill" style="width: 100%;"></div></div>
+      <div class="btn-row">
+        <button id="install-btn" onclick="installPWA()" style="display:none;background:#16a34a;color:#fff;border-color:#15803d;font-weight:700;">📲 Install App</button>
+        <button onclick="exportApkZip()">🤖 Export APK Project (.zip)</button>
+        <button onclick="exportPwaZip()">📦 Export PWA (.zip)</button>
+        <button onclick="downloadAppHTML()">Export HTML</button>
+        <button onclick="try{localStorage.removeItem('gf_route_cache_v5');}catch(e){}location.reload();">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="map-stage">
+    <div id="map-3d-tilt">
+      <div id="map" class="" tabindex="0"></div>
+    </div>
+  </div>
+
+  <div id="nav-overlay">
+    <div id="nav-horizon"></div>
+    <div id="nav-top-banner">
+      <div id="nav-turn-pill">--</div>
+      <div style="flex:1;min-width:0;">
+        <div id="nav-step">Calculating route...</div>
+        <div id="nav-meta"></div>
+      </div>
+      <div id="nav-close-hint">Tap ✕</div>
+    </div>
+
+    <div id="nav-arrow-stage">
+      <div id="arrow-3d-wrap">
+        <div id="arrow-3d-rot">
+          <svg viewBox="0 0 120 120" width="84" height="84">
+            <defs>
+              <linearGradient id="arrGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#bbf7d0"></stop>
+                <stop offset="45%" stop-color="#22c55e"></stop>
+                <stop offset="100%" stop-color="#15803d"></stop>
+              </linearGradient>
+              <filter id="arrGlow" x="-30%" y="-30%" width="160%" height="160%">
+                <feDropShadow dx="0" dy="6" stdDeviation="4" flood-color="#000000" flood-opacity="0.88"></feDropShadow>
+                <feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#4ade80" flood-opacity="0.7"></feDropShadow>
+              </filter>
+            </defs>
+            <path id="arr-depth" d="M50,105 L50,48 L26,48 L60,12 L94,48 L70,48 L70,105 Z" transform="translate(0,8)" fill="#052e16" stroke="#022c22" stroke-width="3" stroke-linejoin="round"></path>
+            <path id="arr-face" d="M50,105 L50,48 L26,48 L60,12 L94,48 L70,48 L70,105 Z" fill="url(#arrGrad)" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" filter="url(#arrGlow)"></path>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <div id="nav-steps-bar">
+      <div id="nav-steps"></div>
+    </div>
+  </div>
+</div>
+
+<div id="bottom-half">
+  <div id="split-handle" title="Drag up or down">
+    <div id="split-grip"></div>
+  </div>
+
+  <div id="viewer">
+    <div class="stop-pager">
+      <button onclick="moveStop(-1)">◀ Prev</button>
+      <div id="stop-counter">12/58</div>
+      <button onclick="moveStop(1)">Next ▶</button>
+    </div>
+
+    <div id="stop-card" onclick="centerOnSelected()" style="background: rgb(22, 163, 74);">
+      <div id="stop-title">🅿️ PARK #5: 1195 Prentice St</div>
+      <div id="stop-sub">Park in front of 1st house • Walk 6 houses (West Prentice (1100 Block))</div>
+    </div>
+
+    <div class="action-row">
+      <button id="nav-go-btn" onclick="navigateToSelected()">🧭 Navigate</button>
+      <button id="gps-btn" onclick="centerOnMe()" title="My GPS">🎯 GPS</button>
+      <button id="move-btn" onclick="toggleMove()">📍 Move</button>
+    </div>
+
+    <div id="houses-head">
+      <span id="houses-title">📋 6 Houses on This Loop:</span>
+      <button onclick="toggleHousesList()" id="hl-btn" style="background:#374151;color:#fff;border-color:#4b5563;padding:2px 8px;font-size:11px;">–</button>
+    </div>
+    <div id="v-houses"><div class="h-item active" onclick="selectStop(11,0,true)">1. 1195 Prentice St</div><div class="h-item " onclick="selectStop(11,1,true)">2. 1185 Prentice St</div><div class="h-item " onclick="selectStop(11,2,true)">3. 1165 Prentice St</div><div class="h-item " onclick="selectStop(11,3,true)">4. 1135 Prentice St</div><div class="h-item " onclick="selectStop(11,4,true)">5. 1113 Prentice St</div><div class="h-item " onclick="selectStop(11,5,true)">6. 1160 Prentice St</div></div>
+  </div>
+</div>
+
+<script id="preload-data">window.PRELOADED={"130 7th Ave":[44.811632989752646,-95.53870883982327,false,"E911"],"150 7th Ave":[44.81163898147554,-95.5391787052785,false,"E911"],"155 7th Ave":[44.81110995806804,-95.53932355379479,false,"E911"],"716 Prentice St":[44.811038982501,-95.538453960576,false,"Geo"],"718 Prentice St":[44.81097577730829,-95.53823196972785,false,"E911"],"720 Prentice St":[44.810983314404,-95.538026453001,false,"Geo"],"734 Prentice St":[44.810831864649835,-95.53829542291551,false,"E911"],"752 Prentice St":[44.81071647576711,-95.53833788808369,false,"E911"],"760 Prentice St":[44.810595296642006,-95.53840419502468,false,"E911"],"776 Prentice St":[44.810497858758715,-95.53840469478949,false,"E911"],"780 Prentice St":[44.81043480370669,-95.53843122079391,false,"E911"],"140 8th Ave":[44.81052257829019,-95.53887361782793,false,"E911"],"160 8th Ave":[44.8106469297275,-95.53946858384899,false,"E911"],"180 8th Ave":[44.810660088452565,-95.53988748456374,false,"E911"],"195 8th Ave":[44.8102775872001,-95.54017740428864,false,"E911"],"185 8th Ave":[44.81010274844482,-95.54008387580885,false,"E911"],"163 8th Ave":[44.81012876950424,-95.53946208949115,false,"E911"],"145 8th Ave":[44.81020603913154,-95.53930832020572,false,"E911"],"135 8th Ave":[44.810173571069036,-95.53921367890418,false,"E911"],"125 8th Ave":[44.810134181710204,-95.53911755648998,false,"E911"],"140 9th Ave":[44.809475003187,-95.539716023737,false,"Geo"],"846 Prentice St":[44.809858457211,-95.538684204091,false,"Geo"],"840 Prentice St":[44.809904918262,-95.538636529093,false,"Geo"],"826 Prentice St":[44.80995874711695,-95.53874516089904,false,"E911"],"818 Prentice St":[44.81001902055596,-95.53871972861833,false,"E911"],"119 8th Ave":[44.81022989206,-95.538665539908,false,"Geo"],"813 Prentice St":[44.809881986496,-95.53815497809,false,"Geo"],"810 Prentice St":[44.810084937551984,-95.5386757557202,false,"E911"],"807 Prentice St":[44.809994154610244,-95.53813519547244,false,"E911"],"761 Prentice St":[44.81049451711306,-95.53771498228498,false,"E911"],"751 Prentice St":[44.810581581207735,-95.5376923632191,false,"E911"],"741 Prentice St":[44.81067577523552,-95.53766568514749,false,"E911"],"723 Prentice St":[44.810761450365646,-95.53769788208905,false,"E911"],"715 Prentice St":[44.81082317334763,-95.5376715395076,false,"E911"],"713 Prentice St":[44.81089815389251,-95.53765353329257,false,"E911"],"709 Prentice St":[44.81096551664859,-95.53763557469269,false,"E911"],"703 Prentice St":[44.81103288117268,-95.53761761739665,false,"E911"],"681 Prentice St":[44.81146980055771,-95.53744778113045,false,"E911"],"675 Prentice St":[44.81153468471726,-95.53743048229288,false,"E911"],"667 Prentice St":[44.811599569745695,-95.53741318472248,false,"E911"],"653 Prentice St":[44.811664454743585,-95.53739588837979,false,"E911"],"647 Prentice St":[44.81176381510521,-95.53741006282489,false,"E911"],"641 Prentice St":[44.81200842783108,-95.53728701572041,false,"E911"],"646 Prentice St":[44.81188991477373,-95.53804168264296,false,"E911"],"650 Prentice St":[44.811697295598805,-95.53801067420835,false,"E911"],"668 Prentice St":[44.811628942756,-95.538049030834,false,"Geo"],"676 Prentice St":[44.81158339986665,-95.53803502301406,false,"E911"],"682 Prentice St":[44.81145854989616,-95.53808169495723,false,"E911"],"525 Prentice St":[44.812488410993296,-95.53708916458929,false,"E911"],"554 Prentice St":[44.81273861046808,-95.53778865143371,false,"E911"],"536 Prentice St":[44.81293025799036,-95.53766109191655,false,"E911"],"134 6th Ave":[44.81277715004878,-95.53805812730604,false,"E911"],"144 6th Ave":[44.81286431326184,-95.53826595545364,false,"E911"],"620 2nd St":[44.81240085292284,-95.5400740771467,false,"E911"],"610 2nd St":[44.812410418106,-95.539901454447,false,"Geo"],"660 2nd St":[44.8119575071091,-95.5401737986757,false,"E911"],"606 3rd St":[44.812677152418736,-95.54220722210216,false,"E911"],"610 3rd St":[44.812452157294004,-95.54226718475971,false,"E911"],"600 Kilowatt Dr":[44.81364522976935,-95.5451804977372,false,"E911"],"555 7th Ave":[44.811706810636,-95.546497486321,false,"Geo"],"450 9th Ave":[44.811051573677545,-95.54575545751142,false,"E911"],"350 9th Ave":[44.810292760703305,-95.54360668842911,false,"E911"],"415 9th Ave":[44.809566581651985,-95.54510679055664,false,"E911"],"345 10th Ave":[44.80864421962196,-95.54372256190862,false,"E911"],"295 10th Ave":[44.808493277687255,-95.54285886081438,false,"E911"],"1148 3rd St":[44.807479651792036,-95.54365625883806,false,"E911"],"1160 3rd St":[44.80726297941533,-95.54368870297358,false,"E911"],"1180 3rd St":[44.80709853327848,-95.54378204646659,false,"E911"],"315 12th Ave":[44.806639721265206,-95.54378215156605,false,"E911"],"1195 Prentice St":[44.80665167920041,-95.54328230269638,false,"E911"],"1185 Prentice St":[44.80666394896801,-95.54299470293385,false,"E911"],"1165 Prentice St":[44.80693471854288,-95.5425347304052,false,"E911"],"1135 Prentice St":[44.807028229940855,-95.54232840723546,false,"E911"],"1113 Prentice St":[44.80701395643301,-95.54185519404908,false,"E911"],"1160 Prentice St":[44.807297962992614,-95.54288105977278,false,"E911"],"1180 Prentice St":[44.80721210932682,-95.54308008435314,false,"E911"],"1111 3rd St":[44.80757599163733,-95.54307767914038,false,"E911"],"240 11th Ave":[44.80790167002494,-95.54187453732322,false,"E911"],"250 11th Ave":[44.807881422558964,-95.5421682850912,false,"E911"],"270 11th Ave":[44.80795711711564,-95.54259613325668,false,"E911"],"280 11th Ave":[44.80798267623689,-95.54278539219382,false,"E911"],"1055 3rd St":[44.80804378826446,-95.54292426488173,false,"E911"],"285 11th Ave":[44.807567994486,-95.543069036465,false,"Geo"],"275 11th Ave":[44.80757415523591,-95.54286152278976,false,"E911"],"265 11th Ave":[44.80755313492531,-95.5426559483617,false,"E911"],"255 11th Ave":[44.80751875451599,-95.54237644401621,false,"E911"],"940 Prentice St":[44.80901497861184,-95.5400048822683,false,"E911"],"960 Prentice St":[44.808831045546334,-95.54005568724347,false,"E911"],"980 Prentice St":[44.80866320572525,-95.54016812986218,false,"E911"],"1000 Prentice St":[44.808353882451236,-95.54060338654585,false,"E911"],"160 10th Ave":[44.80871244570988,-95.54051765331435,false,"E911"],"210 10th Ave":[44.80877993355068,-95.5409488679057,false,"E911"],"220 10th Ave":[44.808789196101706,-95.5412208485836,false,"E911"],"230 10th Ave":[44.8088689156754,-95.5415235324989,false,"E911"],"250 10th Ave":[44.80893678577162,-95.54179719529849,false,"E911"],"260 10th Ave":[44.808964324120836,-95.54215842262651,false,"E911"],"255 10th Ave":[44.80849631272103,-95.54199739432362,false,"E911"],"245 10th Ave":[44.808486031110284,-95.54182141830765,false,"E911"],"235 10th Ave":[44.80846373787544,-95.54164797857119,false,"E911"],"225 10th Ave":[44.80836780469729,-95.5413542758961,false,"E911"],"215 10th Ave":[44.80839308537989,-95.54112706192375,false,"E911"],"1080 Prentice St":[44.807903273547126,-95.54166716284846,false,"E911"],"1103 Prentice St":[44.8072409738619,-95.5415915188839,false,"E911"],"1095 Prentice St":[44.80736587609682,-95.54136072751172,false,"E911"],"1075 Prentice St":[44.807495284010336,-95.54112255211504,false,"E911"],"1055 Prentice St":[44.80766034362076,-95.54081850434261,false,"E911"],"1015 Prentice St":[44.80805929814715,-95.54021012504506,false,"E911"],"985 Prentice St":[44.80854727080867,-95.53958253227127,false,"E911"],"290 10th Ave":[44.809045173987464,-95.54261901295361,false,"E911"],"964 3rd St":[44.80924702263408,-95.5432230270958,false,"E911"],"942 3rd St":[44.80944566040345,-95.54309529686549,false,"E911"],"275 9th Ave":[44.80954647576883,-95.54248375087028,false,"E911"],"265 9th Ave":[44.80951197264025,-95.5422282474844,false,"E911"],"255 9th Ave":[44.80945202147689,-95.541984027805,false,"E911"],"245 9th Ave":[44.809407705295946,-95.54173586228136,false,"E911"],"235 9th Ave":[44.80936477623745,-95.54149172006474,false,"E911"],"225 9th Ave":[44.80933540971723,-95.54123927140375,false,"E911"],"185 9th Ave":[44.80924752856449,-95.54043576635145,false,"E911"],"163 9th Ave":[44.80923204430099,-95.53993995104283,false,"E911"],"190 9th Ave":[44.8097272548334,-95.54024493810273,false,"E911"],"841 2nd St":[44.810061987867,-95.54010796153,false,"Geo"],"210 9th Ave":[44.80982595441986,-95.5407624378627,false,"E911"],"220 9th Ave":[44.80983186897621,-95.54103048000711,false,"E911"],"230 9th Ave":[44.809828104372286,-95.54128802433236,false,"E911"],"240 9th Ave":[44.809845844690756,-95.54141312072139,false,"E911"],"250 9th Ave":[44.809908015354736,-95.54167794966312,false,"E911"],"260 9th Ave":[44.80992781996832,-95.54185387178042,false,"E911"],"270 9th Ave":[44.80996414723275,-95.54202145175368,false,"E911"],"290 9th Ave":[44.8099922592607,-95.5423229467941,false,"E911"],"292 9th Ave":[44.809819458094,-95.542505678658,false,"Geo"],"325 9th Ave":[44.80964861180026,-95.5431760792402,false,"E911"],"333 9th Ave":[44.8096551518467,-95.54338101823683,false,"E911"],"345 9th Ave":[44.809648828728626,-95.54357386220597,false,"E911"],"350 10th Ave":[44.80915182942745,-95.54395946263165,false,"E911"],"340 10th Ave":[44.809126045540346,-95.54379641066804,false,"E911"],"330 10th Ave":[44.809106253246505,-95.54360585201744,false,"E911"],"310 10th Ave":[44.80906068906096,-95.54329209214104,false,"E911"],"861 3rd St":[44.8101903927108,-95.5422699459986,false,"E911"],"847 3rd St":[44.81034400777021,-95.54224200139615,false,"E911"],"295 8th Ave":[44.81054262510136,-95.54219520151747,false,"E911"],"285 8th Ave":[44.810545752021156,-95.54204321541037,false,"E911"],"265 8th Ave":[44.810486796592144,-95.54166679291953,false,"E911"],"255 8th Ave":[44.81046021176965,-95.54148716937924,false,"E911"],"245 8th Ave":[44.81042327389136,-95.54131402749533,false,"E911"],"235 8th Ave":[44.81043976583579,-95.54113188859708,false,"E911"],"240 8th Ave":[44.81083106189158,-95.541112637812,false,"E911"],"260 8th Ave":[44.81093357389184,-95.54139860265927,false,"E911"],"270 8th Ave":[44.81093809209313,-95.54155856920846,false,"E911"],"276 8th Ave":[44.810736311496,-95.541935428974,false,"Geo"],"280 8th Ave":[44.810935191643765,-95.54178279553258,false,"E911"],"290 8th Ave":[44.810984999534924,-95.54208000479454,false,"E911"],"780 3rd St":[44.811100002756,-95.542681038167,false,"Geo"],"310 8th Ave":[44.811040923878046,-95.54259283222616,false,"E911"],"330 8th Ave":[44.811111053298525,-95.54296121563647,false,"E911"],"350 8th Ave":[44.811128556241,-95.5433979708812,false,"E911"],"360 8th Ave":[44.81117878489556,-95.54367845477367,false,"E911"],"370 8th Ave":[44.811287003016,-95.543991967823,false,"Geo"],"380 8th Ave":[44.811294302595826,-95.5440003445888,false,"E911"],"345 8th Ave":[44.810683283218424,-95.54328333189842,false,"E911"],"333 8th Ave":[44.81065531517535,-95.5430840483372,false,"E911"],"315 8th Ave":[44.8105954354391,-95.54276349102138,false,"E911"],"742 3rd St":[44.81140859806835,-95.5425495161394,false,"E911"],"285 7th Ave":[44.81149840173262,-95.54185854595778,false,"E911"],"275 7th Ave":[44.81145511861324,-95.54163759163079,false,"E911"],"265 7th Ave":[44.81145295289085,-95.54142441869868,false,"E911"],"255 7th Ave":[44.811407162942494,-95.5411940748052,false,"E911"],"245 7th Ave":[44.81138335802203,-95.54085469781026,false,"E911"],"235 7th Ave":[44.81138935447622,-95.5405723906506,false,"E911"],"225 7th Ave":[44.81136379459751,-95.54038312269083,false,"E911"],"215 7th Ave":[44.81129892194664,-95.54024413121522,false,"E911"],"195 7th Ave":[44.81124482018418,-95.5398598504094,false,"E911"],"210 7th Ave":[44.8117650889053,-95.54022677450891,false,"E911"],"240 7th Ave":[44.811809128510774,-95.54070762941014,false,"E911"],"260 7th Ave":[44.81195457061481,-95.54133655071527,false,"E911"],"310 7th Ave":[44.81208176659273,-95.54236262524448,false,"E911"],"320 7th Ave":[44.81212010442797,-95.54264653075695,false,"E911"],"340 7th Ave":[44.81215844421782,-95.54293043799768,false,"E911"],"350 7th Ave":[44.81214931195807,-95.54326146182198,false,"E911"],"360 7th Ave":[44.812171620725344,-95.54346131998406,false,"E911"],"370 7th Ave":[44.81224952238248,-95.543640236274,false,"E911"],"380 7th Ave":[44.81227507948239,-95.54382950720525,false,"E911"],"390 7th Ave":[44.81231835046079,-95.5440418496887,false,"E911"],"400 7th Ave":[44.812764997609385,-95.54420909181569,false,"E911"],"410 7th Ave":[44.81235228168705,-95.5445038058562,false,"E911"],"711 4th St":[44.8117660553494,-95.54401540489297,false,"E911"],"385 7th Ave":[44.811786149935394,-95.54379311168883,false,"E911"],"375 7th Ave":[44.81177235347377,-95.54359486090395,false,"E911"],"365 7th Ave":[44.811750045836455,-95.54339500286409,false,"E911"],"355 7th Ave":[44.8118863855,-95.543339565455,false,"Geo"],"345 7th Ave":[44.81167487298328,-95.54307619344857,false,"E911"],"335 7th Ave":[44.811642926804716,-95.54283960423102,false,"E911"],"315 7th Ave":[44.81162118700029,-95.54255261525778,false,"E911"],"195 6th Ave":[44.812313028846425,-95.53947600878568,false,"E911"],"185 6th Ave":[44.81227468309681,-95.53919210407115,false,"E911"],"175 6th Ave":[44.812246563242795,-95.53898390585023,false,"E911"],"165 6th Ave":[44.812220998053796,-95.53879463679705,false,"E911"],"130 6th Ave":[44.81254850355875,-95.53811997321301,false,"E911"],"140 6th Ave":[44.81259561204661,-95.53830932235462,false,"E911"],"150 6th Ave":[44.812645592585696,-95.53859104128571,false,"E911"],"160 6th Ave":[44.81266384745975,-95.53871992922346,false,"E911"],"180 6th Ave":[44.81268098887184,-95.53911078435958,false,"E911"],"184 6th Ave":[44.81272357329185,-95.539272931664,false,"E911"],"190 6th Ave":[44.812731953440185,-95.53944893152553,false,"E911"],"210 6th Ave":[44.81275876618054,-95.53985078472196,false,"E911"],"220 6th Ave":[44.812807335300725,-95.54008807668613,false,"E911"],"234 6th Ave":[44.81283018016564,-95.54028913434169,false,"E911"],"250 6th Ave":[44.81292592239029,-95.54065563297873,false,"E911"],"260 6th Ave":[44.81294006610976,-95.54084765355285,false,"E911"],"274 6th Ave":[44.812935110692806,-95.54102373607626,false,"E911"],"284 6th Ave":[44.81297070039908,-95.54127329453722,false,"E911"],"290 6th Ave":[44.81301131349772,-95.54153102634552,false,"E911"],"295 6th Ave":[44.81262788585404,-95.54170487764252,false,"E911"],"285 6th Ave":[44.812541677848955,-95.54134099488643,false,"E911"],"275 6th Ave":[44.81250422498242,-95.54106939426055,false,"E911"],"245 6th Ave":[44.812408711208,-95.540827883194,false,"Geo"],"235 6th Ave":[44.81222519585728,-95.54062698241778,false,"E911"],"225 6th Ave":[44.81242421519833,-95.54038547873688,false,"E911"],"586 3rd St":[44.81308596978728,-95.54206804065146,false,"E911"],"320 6th Ave":[44.813104292363285,-95.5422272567659,false,"E911"],"326 6th Ave":[44.813115588039786,-95.5424233100918,false,"E911"],"340 6th Ave":[44.8131458869704,-95.54260586520176,false,"E911"],"350 6th Ave":[44.81317389876407,-95.5428185355887,false,"E911"],"360 6th Ave":[44.81319228443156,-95.54299782158897,false,"E911"],"370 6th Ave":[44.81332988456388,-95.54344045279421,false,"E911"],"371 6th Ave":[44.81279094811323,-95.54375300663632,false,"E911"],"351 6th Ave":[44.81284555496818,-95.54349862639232,false,"E911"],"347 6th Ave":[44.81281999921559,-95.54330935125613,false,"E911"],"341 6th Ave":[44.8127944422176,-95.54312007749759,false,"E911"],"333 6th Ave":[44.81270111411699,-95.54255570585762,false,"E911"],"561 3rd St":[44.813209941111324,-95.5413887851077,false,"E911"],"330 5th Ave":[44.81419718678905,-95.54202596695225,false,"E911"],"334 5th Ave":[44.814216501492666,-95.54231668893435,false,"E911"],"340 5th Ave":[44.81424610110305,-95.54256333451254,false,"E911"],"350 5th Ave":[44.8142773691702,-95.54287070876153,false,"E911"],"360 5th Ave":[44.814366200892344,-95.54312862433339,false,"E911"],"380 5th Ave":[44.81448680373263,-95.54365057695566,false,"E911"],"390 5th Ave":[44.81445592704616,-95.54392765865204,false,"E911"],"391 5th Ave":[44.81391787406876,-95.54405792798686,false,"E911"],"385 5th Ave":[44.81394771994,-95.54376527314663,false,"E911"],"381 5th Ave":[44.81391996682922,-95.54358651723146,false,"E911"],"375 5th Ave":[44.813864726114005,-95.54322577871932,false,"E911"],"367 5th Ave":[44.813866907790434,-95.54300468766333,false,"E911"],"355 5th Ave":[44.8138581092267,-95.54284541120548,false,"E911"],"343 5th Ave":[44.81378485169469,-95.5426296725745,false,"E911"],"335 5th Ave":[44.813792634336345,-95.54244353368001,false,"E911"],"325 5th Ave":[44.81377190034405,-95.54227429693677,false,"E911"],"315 5th Ave":[44.81375335630811,-95.54204483975953,false,"E911"],"305 5th Ave":[44.813706475873246,-95.54188914332201,false,"E911"],"310 4th Ave":[44.81531811135611,-95.54144801837096,false,"E911"],"324 4th Ave":[44.815345609853345,-95.54165586140711,false,"E911"],"334 4th Ave":[44.81538940444926,-95.54180158313144,false,"E911"],"346 4th Ave":[44.815422089359274,-95.5420139926058,false,"E911"],"393 4th Ave":[44.81506572029115,-95.54390080236222,false,"E911"],"383 4th Ave":[44.815061641087,-95.54372811284473,false,"E911"],"373 4th Ave":[44.814950884272704,-95.54330978105298,false,"E911"],"355 4th Ave":[44.814948508971575,-95.54310591194492,false,"E911"],"333 4th Ave":[44.814903949132756,-95.54254000337103,false,"E911"],"323 4th Ave":[44.814873005549366,-95.54233631260294,false,"E911"],"313 4th Ave":[44.814814722926215,-95.54195110882152,false,"E911"],"404 3rd St":[44.81479903034276,-95.54156556579085,false,"E911"],"710 Miller St":[44.810752589801716,-95.5349679991696,false,"E911"],"718 Miller St":[44.810533256931215,-95.53503599752949,false,"E911"],"187 Baldwin St":[44.80904877521404,-95.53539130548943,false,"E911"],"207 Baldwin St":[44.809405331678086,-95.53478201027849,false,"E911"],"818 Jefferson Ave":[44.80881107658321,-95.53451974244774,false,"E911"],"186 Highway 212 E":[44.80635842826163,-95.53453186167647,false,"E911"],"178 Highway 212 E":[44.806001741536,-95.535763950389,false,"Geo"],"176 Highway 212 E":[44.806151341325496,-95.53565572549891,false,"E911"],"172 Highway 212 E":[44.80617647228919,-95.53636408525969,false,"E911"],"168 Highway 212 E":[44.80620193234387,-95.53701658075288,false,"E911"],"164 Highway 212 E":[44.80601979246703,-95.53761972059533,false,"E911"],"195 Chippewa Ter":[44.803791264145595,-95.53573943335476,false,"E911"],"199 Chippewa Ter":[44.80386265917205,-95.53522655563357,false,"E911"],"168 Chippewa Ter":[44.806093994903,-95.535950034641,false,"Geo"],"205 Chippewa Ter":[44.804061729751346,-95.5345155726692,false,"E911"],"185 Highway 212 E":[44.80419005404029,-95.5357252038853,false,"E911"],"197 Highway 212 E":[44.80558587787579,-95.53562702132534,false,"E911"],"199 Highway 212 E":[44.80558176337265,-95.53532572056073,false,"E911"],"903 Lincoln St":[44.80729260258557,-95.5340358807535,false,"E911"],"863 Lincoln St":[44.80745749316659,-95.53401724092382,false,"E911"],"839 Lincoln St":[44.80809446470228,-95.53384770979574,false,"E911"],"822 Jefferson Ave":[44.80858762260988,-95.53464052420524,false,"E911"],"824 Jefferson Ave":[44.80846289431825,-95.53479255704474,false,"E911"],"836 Jefferson Ave":[44.80825333429796,-95.53503110580029,false,"E911"],"838 Jefferson Ave":[44.80815454659522,-95.53513792887175,false,"E911"],"846 Jefferson Ave":[44.80801813570688,-95.53545703376187,false,"E911"],"876 Jefferson Ave":[44.80766721994234,-95.53579524231203,false,"E911"],"873 Jefferson Ave":[44.8073988849291,-95.53533704756966,false,"E911"],"877 Jefferson Ave":[44.80730658240093,-95.53548559465663,false,"E911"],"886 Jefferson Ave":[44.80750421801683,-95.5359915701057,false,"E911"],"888 Jefferson Ave":[44.80735767187661,-95.53618323138967,false,"E911"],"892 Jefferson Ave":[44.80722385087042,-95.53632057094744,false,"E911"],"907 Jefferson Ave":[44.80661353958591,-95.53626477531098,false,"E911"],"223 E Park St":[44.80679682469378,-95.53600905878115,false,"E911"],"227 E Park St":[44.80685060229035,-95.53580512365605,false,"E911"],"231 E Park St":[44.80688736792358,-95.53556740378143,false,"E911"],"243 E Park St":[44.80693130054245,-95.5353606464096,false,"E911"],"247 E Park St":[44.80697474139131,-95.53509584750279,false,"E911"],"257 E Park St":[44.8070333987688,-95.53491803523413,false,"E911"],"263 E Park St":[44.80706213735393,-95.5346509979332,false,"E911"],"264 E Park St":[44.80743439281761,-95.53459186514391,false,"E911"],"863 Jefferson Ave":[44.80762318640108,-95.53510625117124,false,"E911"],"853 Jefferson Ave":[44.80772913738852,-95.5349843785689,false,"E911"],"847 Jefferson Ave":[44.807830361117816,-95.53488237070661,false,"E911"],"841 Jefferson Ave":[44.807901821449384,-95.53470478285145,false,"E911"],"831 Jefferson Ave":[44.80808781532058,-95.53452414556483,false,"E911"],"176 Washington St":[44.807145053836514,-95.53658723505936,false,"E911"],"174 Washington St":[44.80719431563692,-95.53676572495489,false,"E911"],"168 Washington St":[44.80724254922079,-95.53692967076421,false,"E911"],"162 Washington St":[44.807295798998375,-95.53709578428251,false,"E911"],"146 Washington St":[44.80740922460193,-95.53736530733406,false,"E911"],"142 Washington St":[44.80744747741717,-95.53762436588289,false,"E911"],"140 Washington St":[44.807451461962444,-95.5378271939054,false,"E911"],"134 Washington St":[44.8074598665032,-95.53800717704203,false,"E911"],"137 Washington St":[44.80710598118354,-95.53834151131272,false,"E911"],"139 Washington St":[44.80704712315471,-95.53793967305107,false,"E911"],"143 Washington St":[44.806988660935176,-95.53775281360276,false,"E911"],"147 Washington St":[44.80692665686423,-95.53757053358613,false,"E911"],"153 Washington St":[44.806830601825745,-95.53733763797203,false,"E911"],"163 Washington St":[44.806832081383206,-95.53703965384484,false,"E911"],"888 Warren Ave":[44.80814063173549,-95.53621951344613,false,"E911"],"857 Warren Ave":[44.80799692866254,-95.53735771016436,false,"E911"],"221 Baldwin St":[44.80933394893067,-95.53408831305991,false,"E911"],"223 Baldwin St":[44.80928882680975,-95.53388860955121,false,"E911"],"229 Baldwin St":[44.809302305256374,-95.53359764460319,false,"E911"],"230 Baldwin St":[44.809682163595284,-95.53330003311673,false,"E911"],"226 Baldwin St":[44.80967166184557,-95.53348167425585,false,"E911"],"677 Center St":[44.8102233,-95.5335973,false,"Geo"],"667 Center St":[44.810065478246095,-95.53345471484195,false,"E911"],"657 Center St":[44.81039089240008,-95.53344479790829,false,"E911"],"633 Center St":[44.8110872030684,-95.5334848271389,false,"E911"],"627 Center St":[44.811250879682376,-95.53348319300149,false,"E911"],"640 Center St":[44.81052322784082,-95.53387402973243,false,"E911"],"660 Center St":[44.810181656794555,-95.53387242140452,false,"E911"],"664 Center St":[44.80998570280165,-95.53383172783728,false,"E911"],"220 Baldwin St":[44.80969446051311,-95.53384104935121,false,"E911"],"212 Baldwin St":[44.80966495186196,-95.53428171268966,false,"E911"],"632 Elm St":[44.81008524162536,-95.53169812807695,false,"E911"],"641 Elm St":[44.809915473273314,-95.5310918388846,false,"E911"],"347 Oak St":[44.81077100109479,-95.5316058748571,false,"E911"],"604 Granite St E":[44.81063737357694,-95.53029532843385,false,"E911"],"624 Granite St E":[44.81027899737189,-95.53038885104174,false,"E911"],"638 Granite St E":[44.80986398863783,-95.5302059713302,false,"E911"],"633 Granite St E":[44.81013404765387,-95.52955570958554,false,"E911"],"384 Oak St":[44.81108293622457,-95.53052823540165,false,"E911"],"366 Oak St":[44.81110553120465,-95.53096797276186,false,"E911"],"362 Oak St":[44.81110620597299,-95.53115816871352,false,"E911"],"306 1/2 Oak St":[44.81110758680303,-95.5322070828581,false,"E911"],"306 Oak St":[44.81110758680303,-95.5322070828581,false,"E911"],"302 Oak St":[44.811181140186726,-95.5325961075446,false,"E911"],"228 Oak St":[44.81195677148389,-95.5336658748927,false,"E911"],"226 Oak St":[44.811981062375345,-95.53383134242691,false,"E911"],"220 Oak St":[44.81202183144564,-95.53401144835802,false,"E911"]};</script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+if (typeof L === "undefined") {
+  document.getElementById("hb").style.display = "block";
+  document.getElementById("hud-toggle").textContent = "–";
+  document.getElementById("status").textContent = "Internet needed once to load map viewer.";
+}
+
+if ("serviceWorker" in navigator && location.protocol.startsWith("http") && location.hostname !== "appassets.androidplatform.net") {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+
+let deferredPrompt = null;
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  const ib = document.getElementById("install-btn");
+  if (ib) ib.style.display = "inline-block";
+});
+async function installPWA() {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  await deferredPrompt.userChoice;
+  deferredPrompt = null;
+  document.getElementById("install-btn").style.display = "none";
+}
+
+const labels = {
+  "130 7th Ave": "Bowling Alley", "150 7th Ave": "Henry Hill Apts", "155 7th Ave": "Library / Senior Ctr",
+  "734 Prentice St": "Heartland Indust", "760 Prentice St": "Thrifty White", "776 Prentice St": "Jimmys",
+  "180 8th Ave": "Gov. Ctr / Veterans", "125 8th Ave": "Hoffman Brobst", "810 Prentice St": "Bakery",
+  "641 Prentice St": "City Hall", "525 Prentice St": "525 Apts", "600 Kilowatt Dr": "KCC",
+  "555 7th Ave": "Elem School", "450 9th Ave": "High School", "415 9th Ave": "Courthouse",
+  "345 10th Ave": "Hospital", "295 10th Ave": "Med Ctr", "186 Highway 212 E": "Dollar General",
+  "172 Highway 212 E": "Midwest Project"
+};
+function fmtAddr(a) { return labels[a] ? `${a} (${labels[a]})` : a; }
+
+const sections = [
+  { row: "Row 1", name: "7th Ave Walk (Bowling Alley / Henry Hill / Library)", type: "loop", color: "#2563eb", stops: ["130 7th Ave","150 7th Ave","155 7th Ave"] },
+  { row: "Row 1", name: "Downtown Walk (716 to 682 Prentice)", type: "loop", color: "#db2777", stops: ["716 Prentice St","718 Prentice St","720 Prentice St","734 Prentice St","752 Prentice St","760 Prentice St","776 Prentice St","780 Prentice St","140 8th Ave","160 8th Ave","180 8th Ave","195 8th Ave","185 8th Ave","163 8th Ave","145 8th Ave","135 8th Ave","125 8th Ave","140 9th Ave","846 Prentice St","840 Prentice St","826 Prentice St","818 Prentice St","119 8th Ave","813 Prentice St","810 Prentice St","807 Prentice St","761 Prentice St","751 Prentice St","741 Prentice St","723 Prentice St","715 Prentice St","713 Prentice St","709 Prentice St","703 Prentice St","681 Prentice St","675 Prentice St","667 Prentice St","653 Prentice St","647 Prentice St","641 Prentice St","646 Prentice St","650 Prentice St","668 Prentice St","676 Prentice St","682 Prentice St"] },
+  { row: "Row 1", name: "525 Apts / 6th Ave / 2nd-3rd St", type: "loop", color: "#ea580c", stops: ["525 Prentice St","554 Prentice St","536 Prentice St","134 6th Ave","144 6th Ave","620 2nd St","610 2nd St","660 2nd St","606 3rd St","610 3rd St"] },
+  { row: "Row 1", name: "Schools / KCC / Courthouse / Hospital", type: "drive", color: "#111827", stops: ["600 Kilowatt Dr","555 7th Ave","450 9th Ave","350 9th Ave","415 9th Ave","345 10th Ave","295 10th Ave"] },
+  { row: "Row 1", name: "West 3rd St & 12th Ave", type: "loop", color: "#9333ea", stops: ["1148 3rd St","1160 3rd St","1180 3rd St","315 12th Ave"] },
+  { row: "Row 1", name: "West Prentice (1100 Block)", type: "loop", color: "#16a34a", stops: ["1195 Prentice St","1185 Prentice St","1165 Prentice St","1135 Prentice St","1113 Prentice St","1160 Prentice St"] },
+
+  { row: "Row 2", name: "1180 Prentice & 1111 3rd St", type: "drive", color: "#ea580c", stops: ["1180 Prentice St","1111 3rd St"] },
+  { row: "Row 2", name: "11th Ave (200 Block) Loop", type: "loop", color: "#0891b2", stops: ["240 11th Ave","250 11th Ave","270 11th Ave","280 11th Ave","1055 3rd St","285 11th Ave","275 11th Ave","265 11th Ave","255 11th Ave"] },
+  { row: "Row 2", name: "940-1000 Prentice & 160 10th Ave", type: "loop", color: "#dc2626", stops: ["940 Prentice St","960 Prentice St","980 Prentice St","1000 Prentice St","160 10th Ave"] },
+  { row: "Row 2", name: "10th Ave (200 Block) Loop", type: "loop", color: "#ca8a04", stops: ["210 10th Ave","220 10th Ave","230 10th Ave","250 10th Ave","260 10th Ave","255 10th Ave","245 10th Ave","235 10th Ave","225 10th Ave","215 10th Ave"] },
+  { row: "Row 2", name: "Prentice (985-1103) Loop", type: "loop", color: "#2563eb", stops: ["1080 Prentice St","1103 Prentice St","1095 Prentice St","1075 Prentice St","1055 Prentice St","1015 Prentice St","985 Prentice St"] },
+  { row: "Row 2", name: "290 10th Ave & 964-942 3rd St", type: "drive", color: "#92400e", stops: ["290 10th Ave","964 3rd St","942 3rd St"] },
+  { row: "Row 2", name: "9th Ave (200s West)", type: "loop", color: "#16a34a", stops: ["275 9th Ave","265 9th Ave","255 9th Ave","245 9th Ave","235 9th Ave","225 9th Ave"] },
+  { row: "Row 2", name: "9th Ave (100s) & 841 2nd St", type: "loop", color: "#db2777", stops: ["185 9th Ave","163 9th Ave","190 9th Ave","841 2nd St"] },
+  { row: "Row 2", name: "9th Ave (200s East)", type: "loop", color: "#0891b2", stops: ["210 9th Ave","220 9th Ave","230 9th Ave","240 9th Ave","250 9th Ave","260 9th Ave","270 9th Ave","290 9th Ave","292 9th Ave"] },
+  { row: "Row 2", name: "9th/10th Ave (300 Block) & 3rd St", type: "loop", color: "#9333ea", stops: ["325 9th Ave","333 9th Ave","345 9th Ave","350 10th Ave","340 10th Ave","330 10th Ave","310 10th Ave","861 3rd St","847 3rd St"] },
+  { row: "Row 2", name: "8th Ave (200 Block) Loop", type: "loop", color: "#16a34a", stops: ["295 8th Ave","285 8th Ave","265 8th Ave","255 8th Ave","245 8th Ave","235 8th Ave","240 8th Ave","260 8th Ave","270 8th Ave","276 8th Ave","280 8th Ave","290 8th Ave"] },
+  { row: "Row 2", name: "8th Ave (300 Block) Loop", type: "loop", color: "#ea580c", stops: ["780 3rd St","310 8th Ave","330 8th Ave","350 8th Ave","360 8th Ave","370 8th Ave","380 8th Ave","345 8th Ave","333 8th Ave","315 8th Ave"] },
+  { row: "Row 2", name: "7th Ave (200 Block) Loop", type: "loop", color: "#dc2626", stops: ["742 3rd St","285 7th Ave","275 7th Ave","265 7th Ave","255 7th Ave","245 7th Ave","235 7th Ave","225 7th Ave","215 7th Ave","195 7th Ave","210 7th Ave","240 7th Ave","260 7th Ave"] },
+  { row: "Row 2", name: "7th Ave (300-400 Block) & 4th St", type: "loop", color: "#0891b2", stops: ["310 7th Ave","320 7th Ave","340 7th Ave","350 7th Ave","360 7th Ave","370 7th Ave","380 7th Ave","390 7th Ave","400 7th Ave","410 7th Ave","711 4th St","385 7th Ave","375 7th Ave","365 7th Ave","355 7th Ave","345 7th Ave","335 7th Ave"] },
+
+  { row: "Row 3", name: "315 7th Ave (Jump)", type: "drive", color: "#111827", stops: ["315 7th Ave"] },
+  { row: "Row 3", name: "6th Ave (100 Block) Loop", type: "loop", color: "#db2777", stops: ["195 6th Ave","185 6th Ave","175 6th Ave","165 6th Ave","130 6th Ave","140 6th Ave","150 6th Ave","160 6th Ave","180 6th Ave","184 6th Ave","190 6th Ave"] },
+  { row: "Row 3", name: "6th Ave (200 Block) Loop", type: "loop", color: "#16a34a", stops: ["210 6th Ave","220 6th Ave","234 6th Ave","250 6th Ave","260 6th Ave","274 6th Ave","284 6th Ave","290 6th Ave","295 6th Ave","285 6th Ave","275 6th Ave","245 6th Ave","235 6th Ave","225 6th Ave"] },
+  { row: "Row 3", name: "6th Ave (300 Block) Loop", type: "loop", color: "#9333ea", stops: ["586 3rd St","320 6th Ave","326 6th Ave","340 6th Ave","350 6th Ave","360 6th Ave","370 6th Ave","371 6th Ave","351 6th Ave","347 6th Ave","341 6th Ave","333 6th Ave","561 3rd St"] },
+  { row: "Row 3", name: "5th Ave (300 Block) Loop", type: "loop", color: "#ca8a04", stops: ["330 5th Ave","334 5th Ave","340 5th Ave","350 5th Ave","360 5th Ave","380 5th Ave","390 5th Ave","391 5th Ave","385 5th Ave","381 5th Ave","375 5th Ave","367 5th Ave","355 5th Ave","343 5th Ave","335 5th Ave","325 5th Ave","315 5th Ave","305 5th Ave"] },
+  { row: "Row 3", name: "4th Ave (300 Block) Loop", type: "loop", color: "#2563eb", stops: ["310 4th Ave","324 4th Ave","334 4th Ave","346 4th Ave","393 4th Ave","383 4th Ave","373 4th Ave","355 4th Ave","333 4th Ave","323 4th Ave","313 4th Ave","404 3rd St"] },
+  { row: "Row 3", name: "Miller / Baldwin / Hwy 212 E (Jump)", type: "drive", color: "#92400e", stops: ["710 Miller St","718 Miller St","187 Baldwin St","207 Baldwin St","818 Jefferson Ave","186 Highway 212 E","178 Highway 212 E","176 Highway 212 E","172 Highway 212 E","168 Highway 212 E","164 Highway 212 E"] },
+  { row: "Row 3", name: "Chippewa Ter Loop", type: "loop", color: "#16a34a", stops: ["195 Chippewa Ter","199 Chippewa Ter","168 Chippewa Ter","205 Chippewa Ter"] },
+  { row: "Row 3", name: "Hwy 212 E (185-199) Jump", type: "drive", color: "#ea580c", stops: ["185 Highway 212 E","197 Highway 212 E","199 Highway 212 E"] },
+  { row: "Row 3", name: "Lincoln St & N Jefferson Loop", type: "loop", color: "#2563eb", stops: ["903 Lincoln St","863 Lincoln St","839 Lincoln St","822 Jefferson Ave","824 Jefferson Ave","836 Jefferson Ave","838 Jefferson Ave","846 Jefferson Ave"] },
+  { row: "Row 3", name: "Jefferson Ave & E Park St Loop", type: "loop", color: "#9333ea", stops: ["876 Jefferson Ave","873 Jefferson Ave","877 Jefferson Ave","886 Jefferson Ave","888 Jefferson Ave","892 Jefferson Ave","907 Jefferson Ave","223 E Park St","227 E Park St","231 E Park St","243 E Park St","247 E Park St","257 E Park St","263 E Park St","264 E Park St","863 Jefferson Ave","853 Jefferson Ave","847 Jefferson Ave","841 Jefferson Ave","831 Jefferson Ave"] },
+  { row: "Row 3", name: "Washington St (176-137) Loop", type: "loop", color: "#dc2626", stops: ["176 Washington St","174 Washington St","168 Washington St","162 Washington St","146 Washington St","142 Washington St","140 Washington St","134 Washington St","137 Washington St"] },
+
+  { row: "Row 4", name: "Washington (139-163) & Warren Ave", type: "loop", color: "#0891b2", stops: ["139 Washington St","143 Washington St","147 Washington St","153 Washington St","163 Washington St","888 Warren Ave","857 Warren Ave"] },
+  { row: "Row 4", name: "Baldwin (221-230) & Center St", type: "loop", color: "#ca8a04", stops: ["221 Baldwin St","223 Baldwin St","229 Baldwin St","230 Baldwin St","226 Baldwin St","677 Center St","667 Center St","657 Center St","633 Center St","627 Center St","640 Center St","660 Center St","664 Center St"] },
+  { row: "Row 4", name: "Baldwin (220-212) & Elm St", type: "loop", color: "#16a34a", stops: ["220 Baldwin St","212 Baldwin St","632 Elm St","641 Elm St"] },
+  { row: "Row 4", name: "Granite St E & Upper Oak (347-384)", type: "loop", color: "#db2777", stops: ["347 Oak St","604 Granite St E","624 Granite St E","638 Granite St E","633 Granite St E","384 Oak St","366 Oak St","362 Oak St"] },
+  { row: "Row 4", name: "Lower Oak St (306 1/2 - 220)", type: "loop", color: "#2563eb", stops: ["306 1/2 Oak St","306 Oak St","302 Oak St","228 Oak St","226 Oak St","220 Oak St"] }
+];
+
+const vehicleStops = [], allHouses = [];
+let parkCount = 0;
+sections.forEach((sec, si) => {
+  if (sec.type === "loop") {
+    parkCount++; sec.parkNum = parkCount;
+    const vsIdx = vehicleStops.length;
+    vehicleStops.push({ type: "loop", parkNum: parkCount, parkAddr: sec.stops[0], houses: sec.stops, sec, si, vsIdx });
+    sec.stops.forEach((addr, k) => allHouses.push({ addr, sec, si, vsIdx, k, isPark: k === 0, marker: null }));
+  } else {
+    sec.stops.forEach(addr => {
+      const vsIdx = vehicleStops.length;
+      vehicleStops.push({ type: "drive", parkNum: null, parkAddr: addr, houses: [addr], sec, si, vsIdx });
+      allHouses.push({ addr, sec, si, vsIdx, k: 0, isPark: false, marker: null });
+    });
+  }
+});
+
+const map = L.map("map").setView([44.8105, -95.5411], 16);
+const st = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { attribution: "Esri", maxZoom: 19 }).addTo(map);
+const gr = L.layerGroup([
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 16, maxZoom: 19 }),
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 16, maxZoom: 19 })
+]);
+const sa = L.layerGroup([
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 }),
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 })
+]);
+
+const rowLayers = { "Row 1": L.layerGroup().addTo(map), "Row 2": L.layerGroup().addTo(map), "Row 3": L.layerGroup().addTo(map), "Row 4": L.layerGroup().addTo(map) };
+const secLines = sections.map(sec => sec.type === "loop" ? L.polyline([], { color: sec.color, weight: 3, dashArray: "6, 8", opacity: 0.9 }).addTo(rowLayers[sec.row]) : null);
+L.control.layers({ "Street Map": st, "Light Gray": gr, "Satellite + Roads": sa }, rowLayers, { collapsed: true }).addTo(map);
+
+window.addEventListener("resize", () => map.invalidateSize());
+
+/* DRAG / TAP SPLIT HANDLE */
+let bottomPct = 50;
+function setBottomPct(pct) {
+  bottomPct = Math.max(25, Math.min(75, pct));
+  document.documentElement.style.setProperty("--bottom-h", bottomPct.toFixed(1) + "%");
+}
+(function () {
+  const h = document.getElementById("split-handle");
+  let startY = 0, startPct = 50, dragged = false, active = false;
+  h.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    active = true;
+    dragged = false;
+    startY = e.clientY;
+    startPct = bottomPct;
+    try { h.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  h.addEventListener("pointermove", e => {
+    if (!active) return;
+    const dy = startY - e.clientY;
+    if (Math.abs(dy) > 6) dragged = true;
+    if (!dragged) return;
+    const totalH = document.body.clientHeight || window.innerHeight || 700;
+    setBottomPct(startPct + (dy / totalH) * 100);
+    map.invalidateSize({ animate: false });
+  });
+  function endDrag() {
+    if (!active) return;
+    active = false;
+    if (!dragged) {
+      setBottomPct(bottomPct >= 62 ? 50 : 70);
+    } else {
+      if (Math.abs(bottomPct - 70) < 3.5) setBottomPct(70);
+      else if (Math.abs(bottomPct - 50) < 3.5) setBottomPct(50);
+    }
+    map.invalidateSize({ animate: false });
+    if (!document.body.classList.contains("nav-3d-active")) centerOnSelected();
+  }
+  h.addEventListener("pointerup", endDrag);
+  h.addEventListener("pointercancel", endDrag);
+})();
+
+const CACHE_KEY = "gf_route_cache_v5", STOP_KEY = "gf_cur_vs_v1";
+let savedCache = {};
+try { savedCache = JSON.parse(localStorage.getItem(CACHE_KEY) || "{}"); } catch (e) {}
+let cache = Object.assign({}, window.PRELOADED || {}, savedCache);
+
+let curVs = 0, curHouseK = 0, ring = null, moveMode = false, didInitialCenter = false;
+try { curVs = Math.max(0, Math.min(vehicleStops.length - 1, parseInt(localStorage.getItem(STOP_KEY) || "0", 10) || 0)); } catch (e) {}
+
+let routeBg = L.polyline([], { color: "#ffffff", weight: 8, opacity: 0.9 }).addTo(map);
+let routeFg = L.polyline([], { color: "#0ea5e9", weight: 4.5, opacity: 0.98 }).addTo(map);
+let userPos = null, userHeading = null, youMarker = null, gpsWatchId = null, gpsErr = "";
+let lastRoutePos = null, lastRouteTime = 0, gpsHighAcc = true;
+
+function inGraniteFalls(lat, lon) { return lat >= 44.790 && lat <= 44.835 && lon >= -95.575 && lon <= -95.510; }
+function cleanAddr(a) { return a.replace(" 1/2", ""); }
+function getPt(a) { const p = cache[a] || cache[cleanAddr(a)]; return p && inGraniteFalls(p[0], p[1]) ? p : null; }
+function haversine(a, b, c, d) {
+  const R = 6371000, r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+
+function rebuildLine(si) {
+  if (!secLines[si]) return;
+  const raw = sections[si].stops.map(a => getPt(a)).filter(Boolean).map(p => [p[0], p[1]]);
+  if (raw.length < 2) { secLines[si].setLatLngs([]); return; }
+  const segs = []; let curSeg = [raw[0]];
+  for (let i = 1; i < raw.length; i++) {
+    if (haversine(raw[i - 1][0], raw[i - 1][1], raw[i][0], raw[i][1]) <= 350) curSeg.push(raw[i]);
+    else { if (curSeg.length > 1) segs.push(curSeg); curSeg = [raw[i]]; }
+  }
+  if (raw.length > 2 && haversine(raw[raw.length - 1][0], raw[raw.length - 1][1], raw[0][0], raw[0][1]) <= 350) curSeg.push(raw[0]);
+  if (curSeg.length > 1) segs.push(curSeg);
+  secLines[si].setLatLngs(segs);
+}
+
+function drawHouseMarker(hi, pt) {
+  const item = allHouses[hi], [lat, lon, approx, src] = pt;
+  const srcLabel = src === "E911" ? "County E911 Point" : (src === "Manual" ? "Moved Manually" : "Geocoded");
+  const pop = `<b>${fmtAddr(item.addr)}</b><br>${item.sec.row} • ${item.sec.name}<br>${item.isPark ? `<b>🅿️ Park in front of here (#${item.sec.parkNum})</b>` : (item.sec.type === "drive" ? "🚗 Jump stop" : `House ${item.k + 1}/${item.sec.stops.length}`)}<br><small style="color:#555">Source: ${srcLabel}</small><br><button onclick="selectStop(${item.vsIdx},${item.k},true)" style="margin-top:5px;">Select This Stop</button>`;
+  if (item.marker) { item.marker.setLatLng([lat, lon]).setPopupContent(pop); return; }
+  const lg = rowLayers[item.sec.row];
+  item.marker = item.isPark
+    ? L.marker([lat, lon], { icon: L.divIcon({ className: "", html: `<div class="park-pin" style="background:${item.sec.color}">P${item.sec.parkNum}</div>`, iconSize: [26, 20], iconAnchor: [13, 10] }) }).bindPopup(pop).addTo(lg)
+    : L.circleMarker([lat, lon], { radius: item.sec.type === "drive" ? 6 : 4.5, color: item.sec.type === "drive" ? "#111827" : "#ffffff", weight: 1.5, fillColor: item.sec.color, fillOpacity: approx ? 0.55 : 0.95 }).bindPopup(pop).addTo(lg);
+}
+
+function selectStop(vsIdx, houseK, pan) {
+  curVs = Math.max(0, Math.min(vehicleStops.length - 1, vsIdx));
+  try { localStorage.setItem(STOP_KEY, String(curVs)); } catch (e) {}
+  const vs = vehicleStops[curVs];
+  curHouseK = Math.max(0, Math.min(vs.houses.length - 1, houseK || 0));
+
+  document.getElementById("stop-counter").textContent = `${curVs + 1}/${vehicleStops.length}`;
+  document.getElementById("stop-card").style.background = vs.sec.color;
+  if (vs.type === "loop") {
+    document.getElementById("stop-title").textContent = `🅿️ PARK #${vs.parkNum}: ${fmtAddr(vs.parkAddr)}`;
+    document.getElementById("stop-sub").textContent = `Park in front of 1st house • Walk ${vs.houses.length} houses (${vs.sec.name})`;
+    document.getElementById("houses-title").textContent = `📋 ${vs.houses.length} Houses on This Loop:`;
+  } else {
+    document.getElementById("stop-title").textContent = `🚗 JUMP STOP: ${fmtAddr(vs.parkAddr)}`;
+    document.getElementById("stop-sub").textContent = `${vs.sec.row} • ${vs.sec.name}`;
+    document.getElementById("houses-title").textContent = `🚗 Jump Stop Address:`;
+  }
+  document.getElementById("v-houses").innerHTML = vs.houses.map((a, k) =>
+    `<div class="h-item ${k === curHouseK ? "active" : ""}" onclick="selectStop(${curVs},${k},true)">${k + 1}. ${fmtAddr(a)}</div>`
+  ).join("");
+
+  const pt = getPt(vs.houses[curHouseK]);
+  if (pt) {
+    if (ring) map.removeLayer(ring);
+    ring = L.marker([pt[0], pt[1]], {
+      interactive: false,
+      zIndexOffset: 5000,
+      icon: L.divIcon({
+        className: "",
+        html: '<div class="pulse-wrap"><div class="pulse-ring"></div><div class="pulse-ring2"></div><div class="pulse-core"></div></div>',
+        iconSize: [48, 48],
+        iconAnchor: [24, 24]
+      })
+    }).addTo(map);
+    if (pan) {
+      map.invalidateSize();
+      map.setView([pt[0], pt[1]], Math.max(map.getZoom(), 17));
+    }
+  }
+}
+
+function moveStop(d) { closeNavPopup(); routeBg.setLatLngs([]); routeFg.setLatLngs([]); selectStop(curVs + d, 0, true); }
+function centerOnSelected() {
+  const p = getPt(vehicleStops[curVs].houses[curHouseK]);
+  if (p) {
+    map.invalidateSize();
+    map.setView([p[0], p[1]], Math.max(map.getZoom(), 17));
+  }
+}
+function toggleHousesList() {
+  const el = document.getElementById("v-houses"), hide = el.style.display !== "none";
+  el.style.display = hide ? "none" : "block";
+  document.getElementById("hl-btn").textContent = hide ? "+" : "–";
+}
+
+function fmtDist(m) { const f = m * 3.28084; return f < 600 ? Math.round(f / 10) * 10 + " ft" : (m / 1609.344).toFixed(1) + " mi"; }
+function bearingDeg(a, b, c, d) {
+  const r = Math.PI / 180, y = Math.sin((d - b) * r) * Math.cos(c * r), x = Math.cos(a * r) * Math.sin(c * r) - Math.sin(a * r) * Math.cos(c * r) * Math.cos((d - b) * r);
+  return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+}
+function bearingDir(a, b, c, d) {
+  return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(bearingDeg(a, b, c, d) / 45) % 8];
+}
+
+const ARROW_PATHS = {
+  straight:     "M50,105 L50,48 L26,48 L60,12 L94,48 L70,48 L70,105 Z",
+  right:        "M32,106 L32,48 Q32,32 48,32 L74,32 L74,14 L108,42 L74,70 L74,52 L52,52 L52,106 Z",
+  left:         "M88,106 L88,48 Q88,32 72,32 L46,32 L46,14 L12,42 L46,70 L46,52 L68,52 L68,106 Z",
+  slightRight:  "M36,106 L36,68 Q36,52 48,40 L60,28 L46,16 L98,14 L92,64 L78,50 L62,64 Q56,70 56,78 L56,106 Z",
+  slightLeft:   "M84,106 L84,68 Q84,52 72,40 L60,28 L74,16 L22,14 L28,64 L42,50 L58,64 Q64,70 64,78 L64,106 Z",
+  sharpRight:   "M30,106 L30,36 Q30,18 48,22 L84,48 L96,34 L106,82 L58,78 L70,64 L50,48 L50,106 Z",
+  sharpLeft:    "M90,106 L90,36 Q90,18 72,22 L36,48 L24,34 L14,82 L62,78 L50,64 L70,48 L70,106 Z",
+  uturn:        "M90,106 L90,46 A30,30 0 0 0 30,46 L30,66 L12,66 L39,102 L66,66 L48,66 L48,46 A12,12 0 0 1 72,46 L72,106 Z",
+  arrive:       "M60,106 L34,58 A30,30 0 1 1 86,58 Z"
+};
+
+function set3DArrow(shapeKey, rotDeg) {
+  const path = ARROW_PATHS[shapeKey] || ARROW_PATHS.straight;
+  document.getElementById("arr-depth").setAttribute("d", path);
+  document.getElementById("arr-face").setAttribute("d", path);
+  document.getElementById("arrow-3d-rot").style.transform = `rotateZ(${rotDeg || 0}deg)`;
+}
+
+function set3DMapHeading(deg) {
+  document.getElementById("map-3d-tilt").style.setProperty("--map-rot", `${-(deg || 0)}deg`);
+}
+
+function shapeFromManeuver(t, m) {
+  if (t === "arrive") return "arrive";
+  if (!m) return "straight";
+  if (m.includes("uturn")) return "uturn";
+  if (m.includes("sharp left")) return "sharpLeft";
+  if (m.includes("slight left")) return "slightLeft";
+  if (m.includes("left")) return "left";
+  if (m.includes("sharp right")) return "sharpRight";
+  if (m.includes("slight right")) return "slightRight";
+  if (m.includes("right")) return "right";
+  return "straight";
+}
+
+function stepIcon(t, m) { if (t === "arrive") return "🏁"; if (!m) return "↑"; if (m.includes("uturn")) return "↺"; if (m.includes("left")) return "↰"; if (m.includes("right")) return "↱"; return "↑"; }
+function stepText(s) {
+  const t = s.maneuver.type, m = s.maneuver.modifier || "", n = s.name || "road";
+  if (t === "arrive") return "Arrive at stop";
+  if (t === "depart") return "Head " + (m ? m + " " : "") + "on " + n;
+  if (t === "roundabout" || t === "rotary") return "Roundabout onto " + n;
+  if (t === "end of road") return "End of road: turn " + m + " onto " + n;
+  if (t === "fork") return "Keep " + m + " onto " + n;
+  if (t === "merge") return "Merge " + m + " onto " + n;
+  if (t === "new name" || t === "continue") return (m && m !== "straight" ? "Continue " + m : "Continue") + " onto " + n;
+  return "Turn " + m + " onto " + n;
+}
+
+async function drawRoute(fit) {
+  const vs = vehicleStops[curVs], dest = getPt(vs.parkAddr);
+  if (!dest) {
+    set3DArrow("arrive", 0);
+    set3DMapHeading(0);
+    document.getElementById("nav-turn-pill").textContent = "--";
+    document.getElementById("nav-step").textContent = "Address coordinates not loaded.";
+    return;
+  }
+  let origin = userPos, orgLabel = "Your GPS";
+  if (!origin && curVs > 0) {
+    const prevPt = getPt(vehicleStops[curVs - 1].parkAddr);
+    if (prevPt) { origin = [prevPt[0], prevPt[1]]; orgLabel = (gpsErr ? gpsErr + " • " : "") + `From Stop #${curVs}`; }
+  }
+  if (!origin) {
+    routeBg.setLatLngs([]); routeFg.setLatLngs([]);
+    set3DArrow("arrive", 0);
+    set3DMapHeading(0);
+    document.getElementById("nav-turn-pill").textContent = "START";
+    document.getElementById("nav-step").textContent = `First stop: ${fmtAddr(vs.parkAddr)}`;
+    document.getElementById("nav-meta").textContent = gpsErr || "Start here";
+    document.getElementById("nav-steps").innerHTML = "";
+    if (fit) map.setView([dest[0], dest[1]], 17);
+    return;
+  }
+  try {
+    const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${origin[1]},${origin[0]};${dest[1]},${dest[0]}?overview=full&geometries=geojson&steps=true`);
+    const d = await res.json();
+    if (d && d.code === "Ok" && d.routes && d.routes[0]) {
+      const rt = d.routes[0], ll = rt.geometry.coordinates.map(c => [c[1], c[0]]);
+      routeBg.setLatLngs(ll); routeFg.setLatLngs(ll);
+
+      const sts = rt.legs[0].steps || [], f = sts[0] || { maneuver: { type: "depart" }, name: vs.parkAddr, distance: rt.distance };
+      const nt = sts.length > 1 && f.distance < 35 ? sts[1] : f;
+
+      const roadBearing = (nt.maneuver && typeof nt.maneuver.bearing_before === "number" && nt.maneuver.type !== "depart")
+        ? nt.maneuver.bearing_before
+        : (nt.maneuver && typeof nt.maneuver.bearing_after === "number" ? nt.maneuver.bearing_after : bearingDeg(origin[0], origin[1], dest[0], dest[1]));
+
+      const mapHeading = userHeading !== null ? userHeading : roadBearing;
+      set3DMapHeading(mapHeading);
+      set3DArrow(shapeFromManeuver(nt.maneuver.type, nt.maneuver.modifier), 0);
+
+      if (fit) {
+        if (userPos) {
+          map.setView(userPos, 17);
+        } else {
+          const focusPt = nt.maneuver && nt.maneuver.location
+            ? [ (origin[0] + nt.maneuver.location[1]) / 2, (origin[1] + nt.maneuver.location[0]) / 2 ]
+            : [ (origin[0] + dest[0]) / 2, (origin[1] + dest[1]) / 2 ];
+          map.setView(focusPt, 17);
+        }
+      }
+
+      document.getElementById("nav-turn-pill").textContent = fmtDist(nt.distance || rt.distance);
+      document.getElementById("nav-step").textContent = stepText(nt);
+      document.getElementById("nav-meta").textContent = `${orgLabel} • ${fmtDist(rt.distance)} • ${Math.max(1, Math.round(rt.duration / 60))} min`;
+      document.getElementById("nav-steps").innerHTML = sts.map((x, k) => `<div>${k + 1}. ${stepIcon(x.maneuver.type, x.maneuver.modifier)} ${stepText(x)} (${fmtDist(x.distance)})</div>`).join("");
+      return;
+    }
+  } catch (e) {}
+
+  const dist = haversine(origin[0], origin[1], dest[0], dest[1]);
+  const bDeg = bearingDeg(origin[0], origin[1], dest[0], dest[1]);
+  const mapHeading = userHeading !== null ? userHeading : bDeg;
+  const arrowRel = userHeading !== null ? (bDeg - userHeading + 360) % 360 : 0;
+  set3DMapHeading(mapHeading);
+  set3DArrow("straight", arrowRel);
+
+  routeBg.setLatLngs([origin, [dest[0], dest[1]]]); routeFg.setLatLngs([origin, [dest[0], dest[1]]]);
+  if (fit) map.setView(userPos || [(origin[0] + dest[0]) / 2, (origin[1] + dest[1]) / 2], 17);
+  document.getElementById("nav-turn-pill").textContent = fmtDist(dist);
+  document.getElementById("nav-step").textContent = `Head ${bearingDir(origin[0], origin[1], dest[0], dest[1])} to ${fmtAddr(vs.parkAddr)}`;
+  document.getElementById("nav-meta").textContent = `${orgLabel} • ${fmtDist(dist)}`;
+  document.getElementById("nav-steps").innerHTML = "";
+}
+
+function startGPS(onFix) {
+  if (!navigator.geolocation) { gpsErr = "GPS unsupported"; return; }
+  if (gpsWatchId !== null) { if (onFix && userPos) onFix(); return; }
+  try {
+    gpsWatchId = navigator.geolocation.watchPosition(pos => {
+      gpsErr = "";
+      userPos = [pos.coords.latitude, pos.coords.longitude];
+      if (typeof pos.coords.heading === "number" && !isNaN(pos.coords.heading)) userHeading = pos.coords.heading;
+      if (!youMarker) youMarker = L.circleMarker(userPos, { radius: 8, color: "#fff", weight: 2.5, fillColor: "#2563eb", fillOpacity: 1 }).bindPopup("You").addTo(map);
+      else youMarker.setLatLng(userPos);
+      if (onFix) { onFix(); onFix = null; }
+      if (document.body.classList.contains("nav-3d-active")) {
+        map.panTo(userPos, { animate: true, duration: 0.4 });
+        if (userHeading !== null) set3DMapHeading(userHeading);
+        const now = Date.now();
+        const moved = lastRoutePos ? haversine(lastRoutePos[0], lastRoutePos[1], userPos[0], userPos[1]) : 999;
+        if (now - lastRouteTime > 4000 || moved > 20) {
+          lastRouteTime = now;
+          lastRoutePos = userPos;
+          drawRoute(false);
+        }
+      }
+    }, err => {
+      if (err && err.code === 3 && gpsHighAcc) {
+        gpsHighAcc = false;
+        try { navigator.geolocation.clearWatch(gpsWatchId); } catch (e) {}
+        gpsWatchId = null;
+        startGPS(onFix);
+        return;
+      }
+      gpsWatchId = null;
+      gpsErr = err && err.code === 1 ? "GPS denied" : "GPS timeout/off";
+      if (document.body.classList.contains("nav-3d-active")) drawRoute(false);
+    }, { enableHighAccuracy: gpsHighAcc, maximumAge: 4000, timeout: 25000 });
+  } catch (e) { gpsErr = "GPS blocked"; }
+}
+
+function centerOnMe() {
+  if (userPos) { map.setView(userPos, Math.max(map.getZoom(), 17)); return; }
+  gpsHighAcc = true;
+  startGPS(() => { if (userPos) map.setView(userPos, 17); });
+  setTimeout(() => { if (!userPos && gpsErr) alert(gpsErr + ". Check phone Location settings."); }, 1200);
+}
+
+function navigateToSelected() {
+  document.body.classList.add("nav-3d-active");
+  map.invalidateSize({ animate: false });
+  lastRouteTime = Date.now();
+  lastRoutePos = userPos;
+  drawRoute(true);
+  startGPS();
+}
+
+function closeNavPopup() {
+  if (!document.body.classList.contains("nav-3d-active")) return;
+  document.body.classList.remove("nav-3d-active");
+  set3DMapHeading(0);
+  map.invalidateSize({ animate: false });
+  centerOnSelected();
+}
+
+/* Close 3D Navigate on tap (without closing when user drags to scroll steps) */
+(function () {
+  const ov = document.getElementById("nav-overlay");
+  let sx = 0, sy = 0;
+  ov.addEventListener("pointerdown", e => { sx = e.clientX; sy = e.clientY; });
+  ov.addEventListener("click", e => {
+    if (Math.hypot(e.clientX - sx, e.clientY - sy) < 12) closeNavPopup();
+  });
+})();
+
+function toggleMove() {
+  moveMode = !moveMode;
+  const mb = document.getElementById("move-btn");
+  mb.classList.toggle("moving", moveMode);
+  mb.textContent = moveMode ? "Tap Map" : "📍 Move";
+}
+
+map.on("click", e => {
+  if (!moveMode) return;
+  const vs = vehicleStops[curVs], addr = vs.houses[curHouseK], pt = [e.latlng.lat, e.latlng.lng, false, "Manual"];
+  cache[addr] = pt; cache[cleanAddr(addr)] = pt;
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch (err) {}
+  allHouses.forEach((h, hi) => { if (cleanAddr(h.addr) === cleanAddr(addr)) drawHouseMarker(hi, pt); });
+  rebuildLine(vs.si);
+  toggleMove();
+  selectStop(curVs, curHouseK, false);
+});
+
+selectStop(curVs, 0, true);
+if (getPt(vehicleStops[curVs].houses[curHouseK])) didInitialCenter = true;
+
+function normStreet(str) {
+  return String(str || "").toUpperCase()
+    .replace(/\b(\d+)(ST|ND|RD|TH)\b/g, "$1")
+    .replace(/\bSTREET\b/g, "ST").replace(/\bAVENUE\b/g, "AVE").replace(/\bDRIVE\b/g, "DR")
+    .replace(/\bTERRACE\b/g, "TER").replace(/\bROAD\b/g, "RD").replace(/\bHIGHWAY\b/g, "HWY")
+    .replace(/\bEAST\b/g, "E").replace(/\bWEST\b/g, "W").replace(/\bNORTH\b/g, "N").replace(/\bSOUTH\b/g, "S")
+    .replace(/\b(US|STATE|MN)\b/g, "").replace(/[^A-Z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+}
+function normNoDir(str) { return normStreet(str).replace(/\b(E|W|N|S)\b/g, "").replace(/\s+/g, " ").trim(); }
+function sameStreetType(expectedAddr, matchedStr) {
+  const e = normStreet(expectedAddr), m = normStreet(matchedStr);
+  if (/\bAVE\b/.test(e) && !/\bAVE\b/.test(m)) return false;
+  if (/\bST\b/.test(e) && !/\bST\b/.test(m)) return false;
+  const numTok = e.match(/^\d+\s+(\d+)\b/);
+  if (numTok && !new RegExp("\\b" + numTok[1] + "\\b").test(m)) return false;
+  return true;
+}
+
+async function loadMnGeoE911() {
+  const index = {}; let count = 0, offset = 0;
+  const put = (key, pt, isPrimary) => { if (!index[key] || (isPrimary && !index[key].p)) index[key] = { pt, p: isPrimary }; };
+  while (offset < 10000) {
+    const url = "https://enterprise.gisdata.mn.gov/aghost/rest/services/us_mn_state_mngeo/loc_addresses_open/FeatureServer/0/query" +
+      "?where=1%3D1&geometry=-95.575,44.790,-95.510,44.835&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects" +
+      "&outFields=anumber,anumbersuf,st_pre_dir,st_pre_typ,st_name,st_pos_typ,st_pos_dir,sub_id1&outSR=4326&resultRecordCount=2000&resultOffset=" + offset + "&f=json";
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch(url, { signal: ctrl.signal });
+    clearTimeout(timer);
+    const data = await res.json();
+    const feats = data && data.features ? data.features : [];
+    feats.forEach(f => {
+      if (!f.geometry || typeof f.geometry.y !== "number" || !inGraniteFalls(f.geometry.y, f.geometry.x)) return;
+      const a = f.attributes || {};
+      if (!a.anumber) return;
+      count++;
+      const num = String(a.anumber), suf = String(a.anumbersuf || "").trim().toUpperCase(), isPrimary = !a.sub_id1;
+      const pt = [f.geometry.y, f.geometry.x, false, "E911"];
+      const full = normStreet([a.st_pre_dir, a.st_pre_typ, a.st_name, a.st_pos_typ, a.st_pos_dir].filter(Boolean).join(" "));
+      const noPreTyp = normStreet([a.st_pre_dir, a.st_name, a.st_pos_typ, a.st_pos_dir].filter(Boolean).join(" "));
+      const noDir = normNoDir(full);
+      if (suf) put(num + "_" + suf + "|" + full, pt, isPrimary);
+      put(num + "|" + full, pt, isPrimary);
+      put(num + "|" + noPreTyp, pt, isPrimary);
+      put(num + "|" + noDir, pt, isPrimary);
+      if (/\b212\b/.test(full)) put(num + "|212", pt, isPrimary);
+    });
+    if (!data.exceededTransferLimit || feats.length === 0) break;
+    offset += feats.length;
+  }
+  return { index, count };
+}
+
+function lookupE911(index, addr) {
+  const m = addr.match(/^(\d+)\s+(1\/2\s+)?(.+)$/);
+  if (!m) return null;
+  const num = m[1], suf = (m[2] || "").trim(), stStr = m[3];
+  const f = normStreet(stStr), nd = normNoDir(stStr);
+  const hit = (suf && index[num + "_" + suf + "|" + f]) || index[num + "|" + f] || index[num + "|" + nd] || (/\b212\b/.test(f) && index[num + "|212"]);
+  return hit ? hit.pt : null;
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function fallbackGeocode(addr) {
+  const clean = cleanAddr(addr);
+  const tries = [`${clean}, Granite Falls, MN 56241`, `${clean.replace(/Highway 212 E/i, "E US Highway 212")}, Granite Falls, MN 56241`];
+  for (const q of tries) {
+    await sleep(60);
+    try {
+      const r = await fetch(`https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?SingleLine=${encodeURIComponent(q)}&countryCode=USA&location=-95.5411,44.8105&searchExtent=-95.575,44.790,-95.510,44.835&outFields=Addr_type,Match_addr&maxLocations=1&forStorage=false&f=json`);
+      const d = await r.json();
+      if (d && d.candidates && d.candidates[0] && d.candidates[0].score >= 80) {
+        const c = d.candidates[0], t = c.attributes ? c.attributes.Addr_type : "", ma = c.attributes ? c.attributes.Match_addr : "";
+        if (t !== "Locality" && t !== "Postal" && t !== "StreetName" && inGraniteFalls(c.location.y, c.location.x) && sameStreetType(clean, ma)) {
+          return [c.location.y, c.location.x, false, "Geo"];
+        }
+      }
+    } catch (e) {}
+  }
+  await sleep(1000);
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&viewbox=-95.575,44.835,-95.510,44.790&bounded=1&q=${encodeURIComponent(clean + ", Granite Falls, MN 56241")}`);
+    const d = await r.json();
+    if (d && d[0]) {
+      const lat = parseFloat(d[0].lat), lon = parseFloat(d[0].lon);
+      if (inGraniteFalls(lat, lon) && sameStreetType(clean, d[0].display_name || "")) return [lat, lon, false, "Geo"];
+    }
+  } catch (e) {}
+  return null;
+}
+
+(async () => {
+  let e911 = {}, e911Total = 0;
+  const missingCount = allHouses.filter(h => !getPt(h.addr)).length;
+  if (missingCount > 0) {
+    try {
+      const res = await loadMnGeoE911();
+      e911 = res.index; e911Total = res.count;
+      document.getElementById("status").textContent = `Loaded ${e911Total} county E911 points...`;
+    } catch (e) {
+      document.getElementById("status").textContent = "E911 unavailable, using backup geocoder...";
+    }
+  }
+  let e911Hits = 0;
+  for (let i = 0; i < allHouses.length; i++) {
+    const item = allHouses[i];
+    let pt = getPt(item.addr);
+    if (!pt) {
+      pt = lookupE911(e911, item.addr);
+      if (pt) { e911Hits++; cache[item.addr] = pt; }
+      else {
+        document.getElementById("status").textContent = `Geocoding (${i + 1}/${allHouses.length}): ${item.addr}`;
+        pt = await fallbackGeocode(item.addr);
+        if (pt) cache[cleanAddr(item.addr)] = pt;
+      }
+      if (pt) { try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch (e) {} }
+    } else if (pt && pt[3] === "E911") { e911Hits++; }
+    if (pt) {
+      drawHouseMarker(i, pt);
+      rebuildLine(item.si);
+      if (item.vsIdx === curVs && item.k === curHouseK) {
+        selectStop(curVs, curHouseK, !didInitialCenter);
+        didInitialCenter = true;
+      }
+    }
+    document.getElementById("progress-fill").style.width = `${Math.round(((i + 1) / allHouses.length) * 100)}%`;
+  }
+  document.getElementById("status").textContent = `Ready! ${vehicleStops.length} stops / ${allHouses.length} houses (${e911Hits} E911).`;
+})();
+
+function makeCleanHTML(forPWA) {
+  const clone = document.documentElement.cloneNode(true);
+  clone.style.removeProperty("--bottom-h");
+  clone.querySelector("body").classList.remove("nav-3d-active");
+  const m = clone.querySelector("#map"); m.innerHTML = ""; m.className = ""; m.removeAttribute("style");
+  clone.querySelector("#preload-data").textContent = "window.PRELOADED=" + JSON.stringify(cache) + ";";
+  clone.querySelector("#hb").style.display = "none";
+  clone.querySelector("#hud-toggle").textContent = "+";
+  const ib = clone.querySelector("#install-btn"); if (ib) ib.style.display = "none";
+  if (forPWA) {
+    const mf = clone.querySelector('link[rel="manifest"]');
+    if (mf) mf.setAttribute("href", "manifest.json");
+    const ic = clone.querySelector('link[rel="icon"]');
+    if (ic) ic.setAttribute("href", "icon-192.png");
+    const ac = clone.querySelector('link[rel="apple-touch-icon"]');
+    if (ac) ac.setAttribute("href", "icon-192.png");
+  }
+  return "<!DOCTYPE html>\n" + clone.outerHTML;
+}
+
+function downloadAppHTML() {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([makeCleanHTML(false)], { type: "text/html;charset=utf-8" }));
+  a.download = "index.html";
+  a.click();
+}
+
+function crc32(bytes) {
+  let c = -1;
+  for (let i = 0; i < bytes.length; i++) {
+    c ^= bytes[i];
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (c ^ -1) >>> 0;
+}
+
+function buildZip(files) {
+  const enc = new TextEncoder(), localParts = [], cdParts = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    const data = typeof f.data === "string" ? enc.encode(f.data) : f.data;
+    const crc = crc32(data);
+    const lh = new Uint8Array(30 + name.length);
+    const lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(12, 0x5421, true);
+    lv.setUint32(14, crc, true); lv.setUint32(18, data.length, true); lv.setUint32(22, data.length, true);
+    lv.setUint16(26, name.length, true); lh.set(name, 30);
+    localParts.push(lh, data);
+
+    const ch = new Uint8Array(46 + name.length);
+    const cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true);
+    cv.setUint16(14, 0x5421, true); cv.setUint32(16, crc, true);
+    cv.setUint32(20, data.length, true); cv.setUint32(24, data.length, true);
+    cv.setUint16(28, name.length, true); cv.setUint32(42, offset, true); ch.set(name, 46);
+    cdParts.push(ch);
+    offset += lh.length + data.length;
+  }
+  const cdSize = cdParts.reduce((s, a) => s + a.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, files.length, true);
+  ev.setUint16(10, files.length, true); ev.setUint32(12, cdSize, true); ev.setUint32(16, offset, true);
+  return new Blob([...localParts, ...cdParts, eocd], { type: "application/zip" });
+}
+
+function makeIconPng(size) {
+  return new Promise(resolve => {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = size;
+    const ctx = cv.getContext("2d");
+    const r = Math.round(size * 0.22);
+    ctx.fillStyle = "#1e3a8a";
+    ctx.beginPath();
+    ctx.moveTo(r, 0); ctx.lineTo(size - r, 0); ctx.quadraticCurveTo(size, 0, size, r);
+    ctx.lineTo(size, size - r); ctx.quadraticCurveTo(size, size, size - r, size);
+    ctx.lineTo(r, size); ctx.quadraticCurveTo(0, size, 0, size - r);
+    ctx.lineTo(0, r); ctx.quadraticCurveTo(0, 0, r, 0);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `bold ${Math.round(size * 0.5)}px Arial, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("C1", size / 2, size / 2 + size * 0.03);
+    cv.toBlob(async blob => resolve(new Uint8Array(await blob.arrayBuffer())), "image/png");
+  });
+}
+
+async function exportPwaZip() {
+  const [png192, png512] = await Promise.all([makeIconPng(192), makeIconPng(512)]);
+  const manifest = JSON.stringify({
+    id: "./",
+    name: "C1 Route",
+    short_name: "C1 Route",
+    description: "Granite Falls USPS C1 Route Map & 3D GPS",
+    start_url: "./",
+    scope: "./",
+    display: "standalone",
+    orientation: "portrait",
+    background_color: "#111827",
+    theme_color: "#111827",
+    icons: [
+      { src: "icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "icon-192.png", sizes: "192x192", type: "image/png", purpose: "maskable" },
+      { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
+    ]
+  }, null, 2);
+  const sw = [
+    'const CACHE="c1-route-v1";',
+    'const ASSETS=["./","./index.html","./manifest.json","./icon-192.png","./icon-512.png","https://unpkg.com/leaflet@1.9.4/dist/leaflet.css","https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"];',
+    'self.addEventListener("install",e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));});',
+    'self.addEventListener("activate",e=>{e.waitUntil(self.clients.claim());});',
+    'self.addEventListener("fetch",e=>{if(e.request.method!=="GET")return;e.respondWith(caches.match(e.request).then(h=>h||fetch(e.request).then(r=>{if(r&&r.status===200&&e.request.url.startsWith(self.location.origin)){const cp=r.clone();caches.open(CACHE).then(c=>c.put(e.request,cp));}return r;}).catch(()=>caches.match("./index.html"))));});'
+  ].join("\n");
+  const zipBlob = buildZip([
+    { name: "index.html", data: makeCleanHTML(true) },
+    { name: "manifest.json", data: manifest },
+    { name: "sw.js", data: sw },
+    { name: "icon-192.png", data: png192 },
+    { name: "icon-512.png", data: png512 }
+  ]);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(zipBlob);
+  a.download = "c1-route-pwa.zip";
+  a.click();
+}
+
+async function exportApkZip() {
+  const icon192 = await makeIconPng(192);
+  const workflowYml = [
+    'name: Build C1 Route APK',
+    'on:',
+    '  push:',
+    '  workflow_dispatch:',
+    'jobs:',
+    '  build:',
+    '    runs-on: ubuntu-latest',
+    '    steps:',
+    '      - uses: actions/checkout@v4',
+    '      - uses: actions/setup-java@v4',
+    '        with:',
+    '          distribution: temurin',
+    '          java-version: 17',
+    '      - uses: gradle/actions/setup-gradle@v4',
+    '        with:',
+    '          gradle-version: "8.11.1"',
+    '      - name: Build Debug APK',
+    '        run: gradle assembleDebug --no-daemon',
+    '      - name: Upload APK',
+    '        uses: actions/upload-artifact@v4',
+    '        with:',
+    '          name: c1-route-apk',
+    '          path: app/build/outputs/apk/debug/app-debug.apk'
+  ].join("\n");
+
+  const settingsGradle = [
+    'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }',
+    'dependencyResolutionManagement {',
+    '  repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)',
+    '  repositories { google(); mavenCentral() }',
+    '}',
+    'rootProject.name = "C1Route"',
+    'include(":app")'
+  ].join("\n");
+
+  const rootGradle = 'plugins {\n  id "com.android.application" version "8.7.3" apply false\n}\n';
+  const gradleProps = 'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nandroid.nonTransitiveRClass=true\n';
+
+  const appGradle = [
+    'plugins { id "com.android.application" }',
+    'android {',
+    '  namespace "com.c1route.app"',
+    '  compileSdk 35',
+    '  defaultConfig {',
+    '    applicationId "com.c1route.app"',
+    '    minSdk 24',
+    '    targetSdk 35',
+    '    versionCode 1',
+    '    versionName "1.0"',
+    '  }',
+    '  compileOptions {',
+    '    sourceCompatibility JavaVersion.VERSION_17',
+    '    targetCompatibility JavaVersion.VERSION_17',
+    '  }',
+    '}',
+    'dependencies {',
+    '  implementation "androidx.appcompat:appcompat:1.7.0"',
+    '  implementation "androidx.webkit:webkit:1.12.1"',
+    '}'
+  ].join("\n");
+
+  const manifestXml = [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<manifest xmlns:android="http://schemas.android.com/apk/res/android">',
+    '  <uses-permission android:name="android.permission.INTERNET" />',
+    '  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+    '  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+    '  <application',
+    '    android:allowBackup="true"',
+    '    android:icon="@drawable/ic_launcher"',
+    '    android:label="C1 Route"',
+    '    android:theme="@style/Theme.AppCompat.Light.NoActionBar">',
+    '    <activity',
+    '      android:name=".MainActivity"',
+    '      android:exported="true"',
+    '      android:configChanges="orientation|screenSize|keyboardHidden">',
+    '      <intent-filter>',
+    '        <action android:name="android.intent.action.MAIN" />',
+    '        <category android:name="android.intent.category.LAUNCHER" />',
+    '      </intent-filter>',
+    '    </activity>',
+    '  </application>',
+    '</manifest>'
+  ].join("\n");
+
+  const mainJava = [
+    'package com.c1route.app;',
+    'import android.Manifest;',
+    'import android.content.pm.PackageManager;',
+    'import android.os.Bundle;',
+    'import android.webkit.GeolocationPermissions;',
+    'import android.webkit.WebChromeClient;',
+    'import android.webkit.WebResourceRequest;',
+    'import android.webkit.WebResourceResponse;',
+    'import android.webkit.WebSettings;',
+    'import android.webkit.WebView;',
+    'import androidx.activity.OnBackPressedCallback;',
+    'import androidx.annotation.NonNull;',
+    'import androidx.appcompat.app.AppCompatActivity;',
+    'import androidx.core.app.ActivityCompat;',
+    'import androidx.core.content.ContextCompat;',
+    'import androidx.webkit.WebViewAssetLoader;',
+    'import androidx.webkit.WebViewClientCompat;',
+    'public class MainActivity extends AppCompatActivity {',
+    '  private static final int LOC_REQ = 1001;',
+    '  private WebView webView;',
+    '  private GeolocationPermissions.Callback pendingGeoCb;',
+    '  private String pendingGeoOrigin;',
+    '  @Override protected void onCreate(Bundle savedInstanceState) {',
+    '    super.onCreate(savedInstanceState);',
+    '    webView = new WebView(this);',
+    '    setContentView(webView);',
+    '    WebSettings s = webView.getSettings();',
+    '    s.setJavaScriptEnabled(true);',
+    '    s.setDomStorageEnabled(true);',
+    '    s.setGeolocationEnabled(true);',
+    '    final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()',
+    '      .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();',
+    '    webView.setWebViewClient(new WebViewClientCompat() {',
+    '      @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {',
+    '        return loader.shouldInterceptRequest(r.getUrl());',
+    '      }',
+    '    });',
+    '    webView.setWebChromeClient(new WebChromeClient() {',
+    '      @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {',
+    '        if (hasLoc()) cb.invoke(origin, true, false);',
+    '        else {',
+    '          pendingGeoOrigin = origin; pendingGeoCb = cb;',
+    '          ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, LOC_REQ);',
+    '        }',
+    '      }',
+    '    });',
+    '    getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {',
+    '      @Override public void handleOnBackPressed() {',
+    '        if (webView.canGoBack()) webView.goBack(); else finish();',
+    '      }',
+    '    });',
+    '    if (!hasLoc()) {',
+    '      ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, LOC_REQ);',
+    '    }',
+    '    webView.loadUrl("https://appassets.androidplatform.net/assets/index.html");',
+    '  }',
+    '  private boolean hasLoc() {',
+    '    return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED',
+    '      || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;',
+    '  }',
+    '  @Override public void onRequestPermissionsResult(int req, @NonNull String[] p, @NonNull int[] g) {',
+    '    super.onRequestPermissionsResult(req, p, g);',
+    '    if (req == LOC_REQ && pendingGeoCb != null) {',
+    '      pendingGeoCb.invoke(pendingGeoOrigin, hasLoc(), false);',
+    '      pendingGeoCb = null; pendingGeoOrigin = null;',
+    '    }',
+    '  }',
+    '}'
+  ].join("\n");
+
+  const readmeTxt = [
+    '1. Create a free repo on github.com and upload the app/ folder + build.gradle + settings.gradle + gradle.properties.',
+    '2. Click Add file -> Create new file -> name it: .github/workflows/build.yml',
+    '3. Paste the contents below into .github/workflows/build.yml and commit:',
+    '',
+    workflowYml
+  ].join("\n");
+
+  const zipBlob = buildZip([
+    { name: ".github/workflows/build.yml", data: workflowYml },
+    { name: "README-BUILD.txt", data: readmeTxt },
+    { name: "settings.gradle", data: settingsGradle },
+    { name: "build.gradle", data: rootGradle },
+    { name: "gradle.properties", data: gradleProps },
+    { name: "app/build.gradle", data: appGradle },
+    { name: "app/src/main/AndroidManifest.xml", data: manifestXml },
+    { name: "app/src/main/res/drawable/ic_launcher.png", data: icon192 },
+    { name: "app/src/main/java/com/c1route/app/MainActivity.java", data: mainJava },
+    { name: "app/src/main/assets/index.html", data: makeCleanHTML(false) }
+  ]);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(zipBlob);
+  a.download = "c1-route-apk-project.zip";
+  a.click();
+}
+</script>
+
+</body></html>
